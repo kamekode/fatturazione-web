@@ -1,0 +1,2 @@
+<tr>{% for hidden in f.hidden_fields %}{{ hidden }}{% endfor %}
+<td>{{ f.tipo }}{{ f.tipo.errors }}{{ f.non_field_errors }}</td><td>{{ f.anno_riferimento }}{{ f.anno_riferimento.errors }}</td><td>{{ f.importo }}{{ f.importo.errors }}</td><td>{{ f.note }}{{ f.note.errors }}</td><td><span hidden>{{ f.DELETE }}</span><button type="button" class="elimina-riga" title="Elimina riga" aria-label="Elimina riga">✕</button></td></tr>

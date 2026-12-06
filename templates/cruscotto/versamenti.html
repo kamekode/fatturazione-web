@@ -1,27 +1,45 @@
 {% extends "base.html" %}
+{% load static %}
 {% block titolo %}Versamenti{% endblock %}
 {% block contenuto %}
-<div class="carta"><h1>{% if versamento %}Modifica versamento{% else %}Versamenti di imposte e contributi{% endif %}</h1>
-<p class="aiuto">Registra qui gli F24 pagati, con il modello e la quietanza allegati. I contributi previdenziali si deducono dal reddito nell'anno in cui li paghi; gli acconti d'imposta si scalano dall'imposta dell'anno a cui si riferiscono.
-Il premio INAIL è assicurativo, non previdenziale: viene registrato e archiviato ma non è dedotto nella stima del forfettario.</p>
-<form method="post" enctype="multipart/form-data">{% csrf_token %}{% include "campi.html" %}
-<div class="azioni"><button class="pulsante" type="submit">{% if versamento %}Salva{% else %}Registra{% endif %}</button>
-{% if versamento %}<a class="pulsante secondario" href="{% url 'versamenti' %}">Annulla</a>{% endif %}</div></form>
-{% if versamento %}
-<div class="azioni">
-{% if versamento.f24_nome %}<span>F24: <a href="{% url 'versamento_allegato' versamento.pk 'f24' %}?apri=1" target="_blank" rel="noopener">{{ versamento.f24_nome }}</a></span>
-<form class="in-linea" method="post" action="{% url 'versamento_rimuovi_allegato' versamento.pk 'f24' %}" data-conferma="Rimuovere l'F24 allegato?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Rimuovi F24">✕</button></form>{% endif %}
-{% if versamento.quietanza_nome %}<span>Quietanza: <a href="{% url 'versamento_allegato' versamento.pk 'quietanza' %}?apri=1" target="_blank" rel="noopener">{{ versamento.quietanza_nome }}</a></span>
-<form class="in-linea" method="post" action="{% url 'versamento_rimuovi_allegato' versamento.pk 'quietanza' %}" data-conferma="Rimuovere la quietanza allegata?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Rimuovi quietanza">✕</button></form>{% endif %}
+<form method="post" enctype="multipart/form-data" id="modulo-f24">{% csrf_token %}
+<div class="carta"><h1>{% if pagamento %}Modifica pagamento F24{% else %}Versamenti di imposte e contributi{% endif %}</h1>
+<p class="aiuto">Registra qui gli F24 pagati, con il modello e la quietanza allegati. Se lo stesso F24 contiene più voci (per esempio saldo e acconto, o INPS e Camera di Commercio) aggiungi una riga per ciascuna.
+I contributi previdenziali si deducono dal reddito nell'anno in cui li paghi; gli acconti d'imposta si scalano dall'imposta dell'anno a cui si riferiscono.
+Il premio INAIL e il diritto annuale della Camera di Commercio vengono registrati e archiviati ma non sono dedotti nella stima del forfettario.</p>
+{% include "campi.html" %}
+{{ formset.management_form }}
+{% if formset.non_form_errors %}<ul class="errorlist">{% for e in formset.non_form_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+<div class="scorri"><table>
+<thead><tr><th>Tipo</th><th>Anno rif.</th><th>Importo</th><th>Note</th><th></th></tr></thead>
+<tbody id="righe-corpo">{% for f in formset %}{% include "cruscotto/riga_versamento.html" %}{% endfor %}</tbody>
+</table></div>
+<template id="riga-vuota">{% with f=formset.empty_form %}{% include "cruscotto/riga_versamento.html" %}{% endwith %}</template>
+<button type="button" class="pulsante secondario" id="aggiungi-riga">+ Aggiungi riga</button>
+<div class="azioni spazio-sopra"><button class="pulsante" type="submit">{% if pagamento %}Salva{% else %}Registra{% endif %}</button>
+{% if pagamento %}<a class="pulsante secondario" href="{% url 'versamenti' %}">Annulla</a>{% endif %}</div>
+</div></form>
+{% if pagamento %}
+<div class="carta"><div class="azioni">
+{% if pagamento.f24_nome %}<span>F24: <a href="{% url 'versamento_allegato' pagamento.pk 'f24' %}?apri=1" target="_blank" rel="noopener">{{ pagamento.f24_nome }}</a></span>
+<form class="in-linea" method="post" action="{% url 'versamento_rimuovi_allegato' pagamento.pk 'f24' %}" data-conferma="Rimuovere l'F24 allegato?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Rimuovi F24">✕</button></form>{% endif %}
+{% if pagamento.quietanza_nome %}<span>Quietanza: <a href="{% url 'versamento_allegato' pagamento.pk 'quietanza' %}?apri=1" target="_blank" rel="noopener">{{ pagamento.quietanza_nome }}</a></span>
+<form class="in-linea" method="post" action="{% url 'versamento_rimuovi_allegato' pagamento.pk 'quietanza' %}" data-conferma="Rimuovere la quietanza allegata?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Rimuovi quietanza">✕</button></form>{% endif %}
 </div>
 <p class="aiuto">Caricando un nuovo file si sostituisce quello già allegato.</p>
-{% endif %}
+<form method="post" action="{% url 'versamento_elimina' pagamento.pk %}" data-conferma="Eliminare questo F24 con tutte le sue righe e gli allegati?">{% csrf_token %}<button class="pulsante secondario" type="submit">Elimina F24</button></form>
 </div>
-<div class="carta scorri"><table>
-<tr><th>Data</th><th>Tipo</th><th>Anno rif.</th><th class="num">Importo</th><th>Note</th><th>Allegati</th><th></th></tr>
-{% for v in versamenti %}<tr><td><a href="{% url 'versamento_modifica' v.pk %}">{{ v.data|date:"d/m/Y" }}</a></td><td>{{ v.get_tipo_display }}</td><td>{{ v.anno_riferimento }}</td><td class="num">{{ v.importo }} €</td><td>{{ v.note }}</td>
-<td>{% if v.f24_nome %}<a href="{% url 'versamento_allegato' v.pk 'f24' %}">F24</a>{% endif %}{% if v.f24_nome and v.quietanza_nome %} · {% endif %}{% if v.quietanza_nome %}<a href="{% url 'versamento_allegato' v.pk 'quietanza' %}">Quietanza</a>{% endif %}{% if not v.f24_nome and not v.quietanza_nome %}<a class="aiuto" href="{% url 'versamento_modifica' v.pk %}">aggiungi</a>{% endif %}</td>
-<td><form class="in-linea" method="post" action="{% url 'versamento_elimina' v.pk %}" data-conferma="Eliminare questo versamento e i suoi allegati?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Elimina">✕</button></form></td></tr>
-{% empty %}<tr><td colspan="7">Nessun versamento registrato.</td></tr>{% endfor %}
-</table></div>
+{% endif %}
+<div class="carta scorri elenco-versamenti"><h2>Versamenti effettuati</h2>
+{% for g in gruppi %}
+<h3>{{ g.nome }} <span class="aiuto">· totale {{ g.totale|floatformat:"2g" }} €</span></h3>
+<table>
+<tr><th>Data</th><th>Anno rif.</th><th class="num">Importo</th><th>Note</th><th>Allegati</th></tr>
+{% for v in g.righe %}{% with p=v.pagamento %}<tr><td><a href="{% url 'versamento_modifica' p.pk %}">{{ p.data|date:"d/m/Y" }}</a></td><td>{{ v.anno_riferimento }}</td><td class="num">{{ v.importo|floatformat:"2g" }} €</td><td>{{ v.note }}</td>
+<td>{% if p.f24_nome %}<a href="{% url 'versamento_allegato' p.pk 'f24' %}">F24</a>{% endif %}{% if p.f24_nome and p.quietanza_nome %} · {% endif %}{% if p.quietanza_nome %}<a href="{% url 'versamento_allegato' p.pk 'quietanza' %}">Quietanza</a>{% endif %}{% if not p.f24_nome and not p.quietanza_nome %}<a class="aiuto" href="{% url 'versamento_modifica' p.pk %}">aggiungi</a>{% endif %}</td></tr>{% endwith %}
+{% endfor %}
+</table>
+{% empty %}<p>Nessun versamento registrato.</p>{% endfor %}
+</div>
+<script src="{% static 'js/versamenti.js' %}"></script>
 {% endblock %}

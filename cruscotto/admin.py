@@ -1,10 +1,16 @@
 from django.contrib import admin
 
-from .models import ProfiloFiscale, Versamento
+from .models import PagamentoF24, ProfiloFiscale, Versamento
 
 admin.site.register(ProfiloFiscale)
 
 
-@admin.register(Versamento)
-class VersamentoAdmin(admin.ModelAdmin):
-    list_display = ["data", "tipo", "anno_riferimento", "importo"]
+class VersamentoInline(admin.TabularInline):
+    model = Versamento
+    extra = 0
+
+
+@admin.register(PagamentoF24)
+class PagamentoF24Admin(admin.ModelAdmin):
+    list_display = ["data", "f24_nome", "quietanza_nome"]
+    inlines = [VersamentoInline]

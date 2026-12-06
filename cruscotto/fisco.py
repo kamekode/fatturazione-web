@@ -77,7 +77,7 @@ def _versato(anno_riferimento=None, tipi=(), nell_anno=None):
     if anno_riferimento is not None:
         versamenti = versamenti.filter(anno_riferimento=anno_riferimento)
     if nell_anno is not None:
-        versamenti = versamenti.filter(data__year=nell_anno)
+        versamenti = versamenti.filter(pagamento__data__year=nell_anno)
     return versamenti.aggregate(t=Sum("importo"))["t"] or ZERO
 
 

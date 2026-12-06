@@ -104,3 +104,10 @@ header .voce:focus-visible{outline:2px solid var(--primario);outline-offset:2px}
 /* Etichetta che compare subito al passaggio del mouse o con la tastiera */
 header .voce::after{content:attr(data-etichetta);position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--testo);color:var(--carta);font-size:12px;padding:3px 8px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .12s;z-index:10}
 header .voce:hover::after,header .voce:focus-visible::after{opacity:1}
+
+/* Versamenti: tabelle per tipo con colonne allineate tra un gruppo e l'altro. */
+.spazio-sopra{margin-top:16px}
+.elenco-versamenti table{table-layout:fixed;min-width:560px}
+.elenco-versamenti th:nth-child(1){width:16%}.elenco-versamenti th:nth-child(2){width:12%}
+.elenco-versamenti th:nth-child(3){width:18%}.elenco-versamenti th:nth-child(5){width:20%}
+.elenco-versamenti h3{margin-top:20px}
