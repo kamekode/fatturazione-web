@@ -84,6 +84,8 @@ class Versamento(models.Model):
         CONTRIBUTI_FISSI = "contributi_fissi", "Contributi INPS - fissi"
         CONTRIBUTI_ECCEDENZA = "contributi_eccedenza", "Contributi INPS - a percentuale (saldo o acconto)"
         CONTRIBUTI_ALTRI = "contributi_altri", "Altri contributi previdenziali obbligatori"
+        INAIL = "inail", "Premio INAIL"
+        ALTRO = "altro", "Altro (non entra nella stima)"
 
     CONTRIBUTI = (Tipo.CONTRIBUTI_FISSI, Tipo.CONTRIBUTI_ECCEDENZA, Tipo.CONTRIBUTI_ALTRI)
 
@@ -94,6 +96,11 @@ class Versamento(models.Model):
     )
     importo = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
     note = models.CharField(max_length=200, blank=True)
+    # Allegati salvati nel database, come i file delle fatture ricevute: restano nei backup del database.
+    f24 = models.BinaryField("F24", null=True, blank=True, editable=False)
+    f24_nome = models.CharField(max_length=200, blank=True, editable=False)
+    quietanza = models.BinaryField(null=True, blank=True, editable=False)
+    quietanza_nome = models.CharField(max_length=200, blank=True, editable=False)
 
     class Meta:
         verbose_name_plural = "versamenti"

@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 
 from anagrafiche.models import Azienda
 from catalogo.models import Articolo
@@ -16,9 +17,35 @@ from .xml import ErroreFattura, anteprima_html, genera_xml, nome_file, versione_
 
 
 def elenco(request):
-    fatture = Fattura.objects.select_related("cliente").prefetch_related("righe")
-    righe = [(f, calcola_totali(f.righe.all(), f.bollo_a_carico_cliente)) for f in fatture]
-    return render(request, "fatture/elenco.html", {"righe": righe})
+    oggi = timezone.localdate()
+    anni = sorted({oggi.year, *Fattura.objects.values_list("anno", flat=True).distinct()}, reverse=True)
+    scelta = request.GET.get("anno", "")
+    if scelta == "tutti":
+        anno = None
+    elif scelta.isdigit() and int(scelta) in anni:
+        anno = int(scelta)
+    else:
+        # Anno corrente; a inizio anno, se non ci sono ancora fatture, l'ultimo anno che ne ha.
+        anno = oggi.year if Fattura.objects.filter(anno=oggi.year).exists() else next(
+            (a for a in anni if Fattura.objects.filter(anno=a).exists()), oggi.year
+        )
+    from cruscotto.dati import STATI_VALIDI, posizione_di
+
+    fatture = Fattura.objects.select_related("cliente").prefetch_related("righe", "rate", "incassi")
+    if anno:
+        fatture = fatture.filter(anno=anno)
+    righe = []
+    for f in fatture:
+        totali = calcola_totali(f.righe.all(), f.bollo_a_carico_cliente)
+        # Scadenza e incasso hanno senso solo per i documenti emessi.
+        posizione = posizione_di(f, totali.totale_documento) if f.stato in STATI_VALIDI else None
+        righe.append((f, totali, posizione))
+    totale = sum(
+        (-t.totale_documento if f.tipo_documento == "TD04" else t.totale_documento)
+        for f, t, _ in righe if f.stato not in (Fattura.Stato.BOZZA, Fattura.Stato.SCARTATA)
+    )
+    contesto = {"righe": righe, "anni": anni, "anno": anno, "totale": totale, "oggi": oggi}
+    return render(request, "fatture/elenco.html", contesto)
 
 
 def modifica(request, pk=None):

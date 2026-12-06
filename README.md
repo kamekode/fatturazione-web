@@ -76,7 +76,7 @@ Una fattura emessa non si può più modificare né eliminare.
   acconti dell'anno dopo col metodo storico (50% + 50%, soglie 51,65 e 257,52 euro), contributi INPS stimati con i
   parametri del **profilo fiscale** (artigiani/commercianti con riduzione 35% facoltativa, o gestione separata),
   quanto mettere da parte. Avvisi sulle soglie di 85.000 e 100.000 euro.
-- **Versamenti**: registro degli F24 pagati (imposta e contributi), usato per acconti, saldo e deduzione dei contributi.
+- **Versamenti**: registro degli F24 pagati (imposta, contributi INPS, premio INAIL) con F24 e quietanza allegati (PDF o foto, salvati nel database), usato per acconti, saldo e deduzione dei contributi. Il premio INAIL è archiviato ma non dedotto nella stima.
 - Il calcolo è organizzato per regime (`cruscotto/fisco.py`): il regime ordinario si aggiungerà come nuova classe.
 
 ### Importazione da Flextax

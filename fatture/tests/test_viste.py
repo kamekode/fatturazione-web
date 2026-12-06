@@ -203,3 +203,47 @@ class ValidatoriTest(TestCase):
     def test_codice_fiscale(self):
         self.assertTrue(codice_fiscale_persona_valido("RSSMRA85T10A562S"))
         self.assertFalse(codice_fiscale_persona_valido("RSSMRA85T10A562X"))
+
+
+class ElencoPerAnnoTest(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import User as Utente
+
+        self.client.force_login(Utente.objects.create_user("anna", password=PASSWORD))
+        crea_azienda()
+        cliente = crea_cliente()
+        self.vecchia = crea_fattura(cliente, data=date(2025, 3, 1))
+        self.nuova = crea_fattura(cliente, data=date(2026, 3, 1))
+
+    def test_filtro_anno(self):
+        from django.utils import timezone
+
+        anno = timezone.localdate().year
+        risposta = self.client.get(reverse("fatture") + "?anno=2025")
+        self.assertEqual([f.pk for f, _, _ in risposta.context["righe"]], [self.vecchia.pk])
+        tutte = self.client.get(reverse("fatture") + "?anno=tutti")
+        self.assertEqual(len(tutte.context["righe"]), 2)
+        predefinito = self.client.get(reverse("fatture"))
+        self.assertIn(predefinito.context["anno"], (anno, 2026))
+        self.assertIn(2025, predefinito.context["anni"])
+        # Anno non valido: si torna al predefinito.
+        self.assertEqual(self.client.get(reverse("fatture") + "?anno=abc").context["anno"], predefinito.context["anno"])
+
+
+    def test_colonne_scadenza_e_incasso(self):
+        from decimal import Decimal
+
+        from fatture.models import Incasso
+
+        for f in (self.vecchia, self.nuova):
+            f.stato = Fattura.Stato.CONSEGNATA
+            f.data_scadenza = f.data
+            f.save()
+        Incasso.objects.create(fattura=self.vecchia, data=date(2025, 3, 5), importo=Decimal("100"))
+        risposta = self.client.get(reverse("fatture") + "?anno=tutti")
+        posizioni = {f.pk: p for f, _, p in risposta.context["righe"]}
+        self.assertTrue(posizioni[self.vecchia.pk].incassata)
+        self.assertFalse(posizioni[self.nuova.pk].incassata)
+        self.assertContains(risposta, "Incassata")
+        self.assertContains(risposta, "Da incassare")
+        self.assertContains(risposta, "scaduta")

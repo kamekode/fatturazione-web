@@ -56,6 +56,15 @@ class Posizione:
         aperte = [s for s in self.scadenze if s.residuo > 0]
         return aperte[0] if aperte else None
 
+    @property
+    def incassata(self):
+        return self.totale > 0 and self.incassato >= self.totale
+
+    @property
+    def ultima_scadenza(self):
+        date_scadenza = [s.data for s in self.scadenze if s.data]
+        return max(date_scadenza) if date_scadenza else None
+
     def scaduta(self, oggi):
         s = self.prossima_scadenza
         return bool(s and s.data and s.data < oggi)
@@ -89,12 +98,15 @@ def posizioni(anno=None):
     )
     if anno:
         fatture = fatture.filter(anno=anno)
-    risultato = []
-    for f in fatture:
-        totale = calcola_totali(f.righe.all(), f.bollo_a_carico_cliente).totale_documento
-        incassato = sum((i.importo for i in f.incassi.all()), ZERO)
-        risultato.append(Posizione(f, totale, incassato, _scadenze(f, totale, incassato)))
-    return risultato
+    return [posizione_di(f) for f in fatture]
+
+
+def posizione_di(fattura, totale=None):
+    """Totale, incassato e scadenze di una fattura (usa righe, rate e incassi, meglio se già caricati)."""
+    if totale is None:
+        totale = calcola_totali(fattura.righe.all(), fattura.bollo_a_carico_cliente).totale_documento
+    incassato = sum((i.importo for i in fattura.incassi.all()), ZERO)
+    return Posizione(fattura, totale, incassato, _scadenze(fattura, totale, incassato))
 
 
 def incassi_anno(anno):

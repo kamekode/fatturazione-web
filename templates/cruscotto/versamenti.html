@@ -1,13 +1,27 @@
 {% extends "base.html" %}
 {% block titolo %}Versamenti{% endblock %}
 {% block contenuto %}
-<div class="carta"><h1>Versamenti di imposte e contributi</h1>
-<p class="aiuto">Registra qui gli F24 pagati. I contributi si deducono dal reddito nell'anno in cui li paghi; gli acconti d'imposta si scalano dall'imposta dell'anno a cui si riferiscono.</p>
-<form method="post">{% csrf_token %}{% include "campi.html" %}<button class="pulsante" type="submit">Registra</button></form></div>
+<div class="carta"><h1>{% if versamento %}Modifica versamento{% else %}Versamenti di imposte e contributi{% endif %}</h1>
+<p class="aiuto">Registra qui gli F24 pagati, con il modello e la quietanza allegati. I contributi previdenziali si deducono dal reddito nell'anno in cui li paghi; gli acconti d'imposta si scalano dall'imposta dell'anno a cui si riferiscono.
+Il premio INAIL è assicurativo, non previdenziale: viene registrato e archiviato ma non è dedotto nella stima del forfettario.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}{% include "campi.html" %}
+<div class="azioni"><button class="pulsante" type="submit">{% if versamento %}Salva{% else %}Registra{% endif %}</button>
+{% if versamento %}<a class="pulsante secondario" href="{% url 'versamenti' %}">Annulla</a>{% endif %}</div></form>
+{% if versamento %}
+<div class="azioni">
+{% if versamento.f24_nome %}<span>F24: <a href="{% url 'versamento_allegato' versamento.pk 'f24' %}?apri=1" target="_blank" rel="noopener">{{ versamento.f24_nome }}</a></span>
+<form class="in-linea" method="post" action="{% url 'versamento_rimuovi_allegato' versamento.pk 'f24' %}" data-conferma="Rimuovere l'F24 allegato?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Rimuovi F24">✕</button></form>{% endif %}
+{% if versamento.quietanza_nome %}<span>Quietanza: <a href="{% url 'versamento_allegato' versamento.pk 'quietanza' %}?apri=1" target="_blank" rel="noopener">{{ versamento.quietanza_nome }}</a></span>
+<form class="in-linea" method="post" action="{% url 'versamento_rimuovi_allegato' versamento.pk 'quietanza' %}" data-conferma="Rimuovere la quietanza allegata?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Rimuovi quietanza">✕</button></form>{% endif %}
+</div>
+<p class="aiuto">Caricando un nuovo file si sostituisce quello già allegato.</p>
+{% endif %}
+</div>
 <div class="carta scorri"><table>
-<tr><th>Data</th><th>Tipo</th><th>Anno rif.</th><th class="num">Importo</th><th>Note</th><th></th></tr>
-{% for v in versamenti %}<tr><td>{{ v.data|date:"d/m/Y" }}</td><td>{{ v.get_tipo_display }}</td><td>{{ v.anno_riferimento }}</td><td class="num">{{ v.importo }} €</td><td>{{ v.note }}</td>
-<td><form class="in-linea" method="post" action="{% url 'versamento_elimina' v.pk %}" data-conferma="Eliminare questo versamento?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Elimina">✕</button></form></td></tr>
-{% empty %}<tr><td colspan="6">Nessun versamento registrato.</td></tr>{% endfor %}
+<tr><th>Data</th><th>Tipo</th><th>Anno rif.</th><th class="num">Importo</th><th>Note</th><th>Allegati</th><th></th></tr>
+{% for v in versamenti %}<tr><td><a href="{% url 'versamento_modifica' v.pk %}">{{ v.data|date:"d/m/Y" }}</a></td><td>{{ v.get_tipo_display }}</td><td>{{ v.anno_riferimento }}</td><td class="num">{{ v.importo }} €</td><td>{{ v.note }}</td>
+<td>{% if v.f24_nome %}<a href="{% url 'versamento_allegato' v.pk 'f24' %}">F24</a>{% endif %}{% if v.f24_nome and v.quietanza_nome %} · {% endif %}{% if v.quietanza_nome %}<a href="{% url 'versamento_allegato' v.pk 'quietanza' %}">Quietanza</a>{% endif %}{% if not v.f24_nome and not v.quietanza_nome %}<a class="aiuto" href="{% url 'versamento_modifica' v.pk %}">aggiungi</a>{% endif %}</td>
+<td><form class="in-linea" method="post" action="{% url 'versamento_elimina' v.pk %}" data-conferma="Eliminare questo versamento e i suoi allegati?">{% csrf_token %}<button class="elimina-riga" type="submit" aria-label="Elimina">✕</button></form></td></tr>
+{% empty %}<tr><td colspan="7">Nessun versamento registrato.</td></tr>{% endfor %}
 </table></div>
 {% endblock %}
