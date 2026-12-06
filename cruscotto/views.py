@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -11,8 +12,8 @@ from fatture.models import Fattura, Incasso
 
 from .dati import ZERO, posizioni, riepilogo_mensile
 from .fisco import regime_corrente
-from .forms import IncassoForm, ProfiloFiscaleForm, VersamentoForm, tipo_allegato
-from .models import ProfiloFiscale, Versamento
+from .forms import IncassoForm, PagamentoF24Form, ProfiloFiscaleForm, RigheF24FormSet, tipo_allegato
+from .models import PagamentoF24, ProfiloFiscale, Versamento
 
 ALTEZZA_GRAFICO = 160
 NOMI_MESI = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"]
@@ -130,24 +131,40 @@ def profilo(request):
 
 
 def versamenti(request, pk=None):
-    istanza = get_object_or_404(Versamento, pk=pk) if pk else None
+    istanza = get_object_or_404(PagamentoF24.objects.defer("f24", "quietanza"), pk=pk) if pk else None
     if request.method == "POST":
-        form = VersamentoForm(request.POST, request.FILES, instance=istanza)
+        form = PagamentoF24Form(request.POST, request.FILES, instance=istanza)
+        formset = RigheF24FormSet(request.POST, instance=istanza or PagamentoF24(), prefix="righe")
     else:
-        form = VersamentoForm(instance=istanza, initial={} if istanza else {"anno_riferimento": timezone.localdate().year})
-    if form.is_bound and form.is_valid():
-        form.save()
-        messages.success(request, "Versamento aggiornato." if istanza else "Versamento registrato.")
+        form = PagamentoF24Form(instance=istanza)
+        formset = RigheF24FormSet(
+            instance=istanza or PagamentoF24(), prefix="righe",
+            initial=None if istanza else [{"anno_riferimento": timezone.localdate().year}],
+        )
+    if form.is_bound and form.is_valid() and formset.is_valid():
+        with transaction.atomic():
+            pagamento = form.save()
+            formset.instance = pagamento
+            formset.save()
+        messages.success(request, "Pagamento F24 aggiornato." if istanza else "Pagamento F24 registrato.")
         return redirect("versamenti")
-    # Senza i contenuti degli allegati: nell'elenco basta sapere se ci sono.
-    elenco = Versamento.objects.defer("f24", "quietanza")
-    return render(request, "cruscotto/versamenti.html", {"form": form, "versamenti": elenco, "versamento": istanza})
+    # Elenco raggruppato per tipo, nell'ordine dei tipi; dentro ogni tipo dal più recente.
+    righe = Versamento.objects.select_related("pagamento").defer("pagamento__f24", "pagamento__quietanza")
+    per_tipo = {tipo: [] for tipo in Versamento.Tipo.values}
+    for riga in righe:
+        per_tipo[riga.tipo].append(riga)
+    gruppi = [
+        {"nome": Versamento.Tipo(tipo).label, "righe": elenco, "totale": sum(r.importo for r in elenco)}
+        for tipo, elenco in per_tipo.items() if elenco
+    ]
+    contesto = {"form": form, "formset": formset, "gruppi": gruppi, "pagamento": istanza}
+    return render(request, "cruscotto/versamenti.html", contesto)
 
 
 def versamento_allegato(request, pk, quale):
     if quale not in ("f24", "quietanza"):
         raise Http404
-    versamento = get_object_or_404(Versamento, pk=pk)
+    versamento = get_object_or_404(PagamentoF24, pk=pk)
     contenuto = getattr(versamento, quale)
     if not contenuto:
         raise Http404
@@ -167,7 +184,7 @@ def versamento_rimuovi_allegato(request, pk, quale):
         return HttpResponseNotAllowed(["POST"])
     if quale not in ("f24", "quietanza"):
         raise Http404
-    versamento = get_object_or_404(Versamento, pk=pk)
+    versamento = get_object_or_404(PagamentoF24, pk=pk)
     setattr(versamento, quale, None)
     setattr(versamento, f"{quale}_nome", "")
     versamento.save(update_fields=[quale, f"{quale}_nome"])
@@ -178,6 +195,6 @@ def versamento_rimuovi_allegato(request, pk, quale):
 def versamento_elimina(request, pk):
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST"])
-    get_object_or_404(Versamento, pk=pk).delete()
-    messages.success(request, "Versamento eliminato.")
+    get_object_or_404(PagamentoF24, pk=pk).delete()
+    messages.success(request, "Pagamento F24 eliminato.")
     return redirect("versamenti")

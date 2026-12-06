@@ -75,8 +75,27 @@ class ProfiloFiscale(models.Model):
         return self.contributi_fissi > 0 and self.aliquota_contributi > 0
 
 
+class PagamentoF24(models.Model):
+    """Un modello F24 pagato: può contenere più righe (tributi o contributi diversi)."""
+
+    data = models.DateField("data del pagamento", default=timezone.localdate)
+    # Allegati salvati nel database, come i file delle fatture ricevute: restano nei backup del database.
+    f24 = models.BinaryField("F24", null=True, blank=True, editable=False)
+    f24_nome = models.CharField(max_length=200, blank=True, editable=False)
+    quietanza = models.BinaryField(null=True, blank=True, editable=False)
+    quietanza_nome = models.CharField(max_length=200, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "pagamento F24"
+        verbose_name_plural = "pagamenti F24"
+        ordering = ["-data", "-id"]
+
+    def __str__(self):
+        return f"F24 del {self.data:%d/%m/%Y}"
+
+
 class Versamento(models.Model):
-    """Imposte e contributi pagati (F24). Servono per acconti, saldo e deduzione dei contributi."""
+    """Una riga di un F24: imposte e contributi pagati. Servono per acconti, saldo e deduzione dei contributi."""
 
     class Tipo(models.TextChoices):
         IMPOSTA_SALDO = "imposta_saldo", "Imposta sostitutiva - saldo"
@@ -85,26 +104,26 @@ class Versamento(models.Model):
         CONTRIBUTI_ECCEDENZA = "contributi_eccedenza", "Contributi INPS - a percentuale (saldo o acconto)"
         CONTRIBUTI_ALTRI = "contributi_altri", "Altri contributi previdenziali obbligatori"
         INAIL = "inail", "Premio INAIL"
+        CAMERA_COMMERCIO = "camera_commercio", "Diritto annuale Camera di Commercio"
         ALTRO = "altro", "Altro (non entra nella stima)"
 
     CONTRIBUTI = (Tipo.CONTRIBUTI_FISSI, Tipo.CONTRIBUTI_ECCEDENZA, Tipo.CONTRIBUTI_ALTRI)
 
-    data = models.DateField("data del pagamento", default=timezone.localdate)
+    pagamento = models.ForeignKey(PagamentoF24, on_delete=models.CASCADE, related_name="righe")
     tipo = models.CharField(max_length=25, choices=Tipo.choices)
     anno_riferimento = models.PositiveIntegerField(
         "anno di riferimento", help_text="L'anno d'imposta a cui si riferisce (es. il saldo 2026 pagato a giugno 2027 è del 2026).",
     )
     importo = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
     note = models.CharField(max_length=200, blank=True)
-    # Allegati salvati nel database, come i file delle fatture ricevute: restano nei backup del database.
-    f24 = models.BinaryField("F24", null=True, blank=True, editable=False)
-    f24_nome = models.CharField(max_length=200, blank=True, editable=False)
-    quietanza = models.BinaryField(null=True, blank=True, editable=False)
-    quietanza_nome = models.CharField(max_length=200, blank=True, editable=False)
 
     class Meta:
         verbose_name_plural = "versamenti"
-        ordering = ["-data", "-id"]
+        ordering = ["-pagamento__data", "id"]
+
+    @property
+    def data(self):
+        return self.pagamento.data
 
     def __str__(self):
-        return f"{self.get_tipo_display()} {self.importo} € del {self.data:%d/%m/%Y}"
+        return f"{self.get_tipo_display()} {self.importo} €"

@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from cruscotto.dati import posizioni, riepilogo_mensile
 from cruscotto.fisco import RegimeForfettario, RegimeOrdinario, giorno_feriale, piano_acconti, regime_corrente
-from cruscotto.models import ProfiloFiscale, Versamento
+from cruscotto.models import PagamentoF24, ProfiloFiscale, Versamento
 from fatture.models import Fattura, Incasso, Rata
 from fatture.tests.dati import crea_azienda, crea_cliente, crea_fattura
 
@@ -19,6 +19,21 @@ def emessa(cliente, importo, data, **campi):
     fattura.stato = Fattura.Stato.CONSEGNATA
     fattura.save()
     return fattura
+
+
+
+def crea_versamento(data, f24=None, **riga):
+    pagamento = PagamentoF24.objects.create(data=data, f24=f24)
+    return Versamento.objects.create(pagamento=pagamento, **riga)
+
+
+def dati_f24(data="2026-11-16", righe=({"tipo": "inail", "anno_riferimento": "2026", "importo": "120"},), **extra):
+    dati = {"data": data, "righe-TOTAL_FORMS": str(len(righe)), "righe-INITIAL_FORMS": "0",
+            "righe-MIN_NUM_FORMS": "1", "righe-MAX_NUM_FORMS": "1000"}
+    for i, riga in enumerate(righe):
+        dati.update({f"righe-{i}-{k}": v for k, v in riga.items()})
+    dati.update(extra)
+    return dati
 
 
 class AccontiTest(TestCase):
@@ -46,8 +61,8 @@ class StimaForfettarioTest(TestCase):
         Incasso.objects.create(fattura=f1, data=date(2026, 4, 1), importo=D("10000"))
         f0 = emessa(self.cliente, "2000", date(2025, 12, 20))
         Incasso.objects.create(fattura=f0, data=date(2026, 1, 10), importo=D("2000"))  # fattura 2025 incassata nel 2026
-        Versamento.objects.create(data=date(2026, 5, 16), tipo="contributi_fissi", anno_riferimento=2026, importo=D("1000"))
-        Versamento.objects.create(data=date(2026, 6, 30), tipo="imposta_acconto", anno_riferimento=2026, importo=D("300"))
+        crea_versamento(date(2026, 5, 16), tipo="contributi_fissi", anno_riferimento=2026, importo=D("1000"))
+        crea_versamento(date(2026, 6, 30), tipo="imposta_acconto", anno_riferimento=2026, importo=D("300"))
         stima = RegimeForfettario(ProfiloFiscale()).stima(2026, oggi=date(2027, 1, 15))
         voci = {v.nome: v.importo for v in stima.voci}
         self.assertEqual(voci["Ricavi incassati"], D("12000"))
@@ -176,7 +191,7 @@ class VisteTest(TestCase):
             "aliquota_contributi": "24",
         })
         self.assertTrue(ProfiloFiscale.objects.get().contributi_configurati)
-        self.client.post(reverse("versamenti"), {"data": "2026-05-16", "tipo": "contributi_fissi", "anno_riferimento": "2026", "importo": "1100"})
+        self.client.post(reverse("versamenti"), dati_f24("2026-05-16", [{"tipo": "contributi_fissi", "anno_riferimento": "2026", "importo": "1100"}]))
         self.assertEqual(Versamento.objects.count(), 1)
 
 
@@ -188,9 +203,7 @@ class VersamentiAllegatiTest(TestCase):
         self.client.force_login(User.objects.create_user("sam", password="una-password-molto-lunga-42"))
 
     def dati(self, **extra):
-        dati = {"data": "2026-11-16", "tipo": "inail", "anno_riferimento": "2026", "importo": "120"}
-        dati.update(extra)
-        return dati
+        return dati_f24(**extra)
 
     def test_inail_con_f24_e_quietanza(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -200,31 +213,33 @@ class VersamentiAllegatiTest(TestCase):
             allegato_quietanza=SimpleUploadedFile("quietanza.png", b"\x89PNG\r\n\x1a\n" + b"0" * 20, "image/png"),
         ))
         self.assertRedirects(risposta, reverse("versamenti"))
-        v = Versamento.objects.get()
-        self.assertEqual((v.tipo, v.f24_nome, bytes(v.f24)), ("inail", "F24 novembre.pdf", self.PDF))
-        scarico = self.client.get(reverse("versamento_allegato", args=[v.pk, "f24"]))
+        p = PagamentoF24.objects.get()
+        self.assertEqual((p.righe.get().tipo, p.f24_nome, bytes(p.f24)), ("inail", "F24 novembre.pdf", self.PDF))
+        scarico = self.client.get(reverse("versamento_allegato", args=[p.pk, "f24"]))
         self.assertEqual(scarico["Content-Type"], "application/pdf")
         self.assertIn('attachment; filename="F24_novembre.pdf"', scarico["Content-Disposition"])
         self.assertEqual(scarico.content, self.PDF)
-        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pk, "quietanza"]))["Content-Type"], "image/png")
+        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[p.pk, "quietanza"]))["Content-Type"], "image/png")
         self.assertContains(self.client.get(reverse("versamenti")), "Quietanza")
 
     def test_quietanza_aggiunta_dopo_e_rimossa(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
 
-        v = Versamento.objects.create(data=date(2026, 11, 16), tipo="inail", anno_riferimento=2026, importo=D("120"))
-        self.assertEqual(self.client.get(reverse("versamento_modifica", args=[v.pk])).status_code, 200)
-        self.client.post(reverse("versamento_modifica", args=[v.pk]), self.dati(
-            allegato_quietanza=SimpleUploadedFile("q.pdf", self.PDF, "application/pdf"),
-        ))
-        v.refresh_from_db()
-        self.assertEqual(v.quietanza_nome, "q.pdf")
-        self.assertIsNone(v.f24)
-        self.client.post(reverse("versamento_rimuovi_allegato", args=[v.pk, "quietanza"]))
-        v.refresh_from_db()
-        self.assertEqual((v.quietanza, v.quietanza_nome), (None, ""))
-        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pk, "quietanza"])).status_code, 404)
-        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pk, "altro"])).status_code, 404)
+        v = crea_versamento(date(2026, 11, 16), tipo="inail", anno_riferimento=2026, importo=D("120"))
+        p = v.pagamento
+        self.assertEqual(self.client.get(reverse("versamento_modifica", args=[p.pk])).status_code, 200)
+        dati = self.dati(allegato_quietanza=SimpleUploadedFile("q.pdf", self.PDF, "application/pdf"))
+        dati.update({"righe-INITIAL_FORMS": "1", "righe-0-id": str(v.pk), "righe-0-pagamento": str(p.pk)})
+        self.assertRedirects(self.client.post(reverse("versamento_modifica", args=[p.pk]), dati), reverse("versamenti"))
+        p.refresh_from_db()
+        self.assertEqual(p.quietanza_nome, "q.pdf")
+        self.assertIsNone(p.f24)
+        self.assertEqual(Versamento.objects.count(), 1)
+        self.client.post(reverse("versamento_rimuovi_allegato", args=[p.pk, "quietanza"]))
+        p.refresh_from_db()
+        self.assertEqual((p.quietanza, p.quietanza_nome), (None, ""))
+        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[p.pk, "quietanza"])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[p.pk, "altro"])).status_code, 404)
 
     def test_formato_non_accettato(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -235,12 +250,51 @@ class VersamentiAllegatiTest(TestCase):
         self.assertContains(risposta, "Formato non accettato")
         self.assertFalse(Versamento.objects.exists())
 
-    def test_inail_non_dedotto(self):
-        Versamento.objects.create(data=date(2026, 5, 16), tipo="inail", anno_riferimento=2026, importo=D("500"))
+    def test_inail_e_camera_commercio_non_dedotti(self):
+        crea_versamento(date(2026, 5, 16), tipo="inail", anno_riferimento=2026, importo=D("500"))
+        crea_versamento(date(2026, 6, 30), tipo="camera_commercio", anno_riferimento=2026, importo=D("53"))
         voci = {v.nome: v.importo for v in RegimeForfettario(ProfiloFiscale()).stima(2026).voci}
         self.assertEqual(voci["Contributi versati nell'anno (deducibili)"], D("0"))
 
     def test_allegato_richiede_login(self):
-        v = Versamento.objects.create(data=date(2026, 5, 16), tipo="inail", anno_riferimento=2026, importo=D("1"), f24=self.PDF)
+        v = crea_versamento(date(2026, 5, 16), f24=self.PDF, tipo="inail", anno_riferimento=2026, importo=D("1"))
         self.client.logout()
-        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pk, "f24"])).status_code, 302)
+        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pagamento.pk, "f24"])).status_code, 302)
+
+    def test_piu_righe_sullo_stesso_f24(self):
+        righe = [
+            {"tipo": "contributi_fissi", "anno_riferimento": "2026", "importo": "1100"},
+            {"tipo": "camera_commercio", "anno_riferimento": "2026", "importo": "53"},
+            {"tipo": "imposta_saldo", "anno_riferimento": "2025", "importo": "800"},
+        ]
+        self.assertRedirects(self.client.post(reverse("versamenti"), dati_f24("2026-06-30", righe)), reverse("versamenti"))
+        p = PagamentoF24.objects.get()
+        self.assertEqual(p.righe.count(), 3)
+        voci = {v.nome: v.importo for v in RegimeForfettario(ProfiloFiscale()).stima(2026).voci}
+        self.assertEqual(voci["Contributi versati nell'anno (deducibili)"], D("1100"))
+        # Una riga tolta in modifica; serve almeno una riga.
+        dati = dati_f24("2026-06-30", righe)
+        dati["righe-INITIAL_FORMS"] = "3"
+        for i, v in enumerate(p.righe.order_by("id")):
+            dati.update({f"righe-{i}-id": str(v.pk), f"righe-{i}-pagamento": str(p.pk)})
+        dati["righe-1-DELETE"] = "on"
+        self.client.post(reverse("versamento_modifica", args=[p.pk]), dati)
+        self.assertEqual(sorted(p.righe.values_list("tipo", flat=True)), ["contributi_fissi", "imposta_saldo"])
+        risposta = self.client.post(reverse("versamenti"), dati_f24(righe=[]))
+        self.assertEqual(risposta.status_code, 200)
+        self.assertEqual(PagamentoF24.objects.count(), 1)
+
+    def test_elenco_ordinato_per_tipo(self):
+        crea_versamento(date(2026, 11, 16), tipo="inail", anno_riferimento=2026, importo=D("120"))
+        crea_versamento(date(2026, 6, 30), tipo="imposta_saldo", anno_riferimento=2025, importo=D("800"))
+        crea_versamento(date(2026, 2, 16), tipo="inail", anno_riferimento=2025, importo=D("100"))
+        testo = self.client.get(reverse("versamenti")).content.decode()
+        saldo, inail = testo.index("<h3>Imposta sostitutiva - saldo"), testo.index("<h3>Premio INAIL")
+        self.assertLess(saldo, inail)
+        self.assertLess(testo.index("16/11/2026"), testo.index("16/02/2026"))
+        self.assertIn("220,00", testo)
+
+    def test_elimina_f24(self):
+        v = crea_versamento(date(2026, 5, 16), tipo="inail", anno_riferimento=2026, importo=D("1"))
+        self.client.post(reverse("versamento_elimina", args=[v.pagamento.pk]))
+        self.assertFalse(PagamentoF24.objects.exists() or Versamento.objects.exists())
