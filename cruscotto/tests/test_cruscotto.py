@@ -178,3 +178,69 @@ class VisteTest(TestCase):
         self.assertTrue(ProfiloFiscale.objects.get().contributi_configurati)
         self.client.post(reverse("versamenti"), {"data": "2026-05-16", "tipo": "contributi_fissi", "anno_riferimento": "2026", "importo": "1100"})
         self.assertEqual(Versamento.objects.count(), 1)
+
+
+class VersamentiAllegatiTest(TestCase):
+    PDF = b"%PDF-1.4\n%prova\n"
+
+    def setUp(self):
+        crea_azienda()
+        self.client.force_login(User.objects.create_user("sam", password="una-password-molto-lunga-42"))
+
+    def dati(self, **extra):
+        dati = {"data": "2026-11-16", "tipo": "inail", "anno_riferimento": "2026", "importo": "120"}
+        dati.update(extra)
+        return dati
+
+    def test_inail_con_f24_e_quietanza(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        risposta = self.client.post(reverse("versamenti"), self.dati(
+            allegato_f24=SimpleUploadedFile("F24 novembre.pdf", self.PDF, "application/pdf"),
+            allegato_quietanza=SimpleUploadedFile("quietanza.png", b"\x89PNG\r\n\x1a\n" + b"0" * 20, "image/png"),
+        ))
+        self.assertRedirects(risposta, reverse("versamenti"))
+        v = Versamento.objects.get()
+        self.assertEqual((v.tipo, v.f24_nome, bytes(v.f24)), ("inail", "F24 novembre.pdf", self.PDF))
+        scarico = self.client.get(reverse("versamento_allegato", args=[v.pk, "f24"]))
+        self.assertEqual(scarico["Content-Type"], "application/pdf")
+        self.assertIn('attachment; filename="F24_novembre.pdf"', scarico["Content-Disposition"])
+        self.assertEqual(scarico.content, self.PDF)
+        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pk, "quietanza"]))["Content-Type"], "image/png")
+        self.assertContains(self.client.get(reverse("versamenti")), "Quietanza")
+
+    def test_quietanza_aggiunta_dopo_e_rimossa(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        v = Versamento.objects.create(data=date(2026, 11, 16), tipo="inail", anno_riferimento=2026, importo=D("120"))
+        self.assertEqual(self.client.get(reverse("versamento_modifica", args=[v.pk])).status_code, 200)
+        self.client.post(reverse("versamento_modifica", args=[v.pk]), self.dati(
+            allegato_quietanza=SimpleUploadedFile("q.pdf", self.PDF, "application/pdf"),
+        ))
+        v.refresh_from_db()
+        self.assertEqual(v.quietanza_nome, "q.pdf")
+        self.assertIsNone(v.f24)
+        self.client.post(reverse("versamento_rimuovi_allegato", args=[v.pk, "quietanza"]))
+        v.refresh_from_db()
+        self.assertEqual((v.quietanza, v.quietanza_nome), (None, ""))
+        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pk, "quietanza"])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pk, "altro"])).status_code, 404)
+
+    def test_formato_non_accettato(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        risposta = self.client.post(reverse("versamenti"), self.dati(
+            allegato_f24=SimpleUploadedFile("finto.pdf", b"<html><script>alert(1)</script>", "application/pdf"),
+        ))
+        self.assertContains(risposta, "Formato non accettato")
+        self.assertFalse(Versamento.objects.exists())
+
+    def test_inail_non_dedotto(self):
+        Versamento.objects.create(data=date(2026, 5, 16), tipo="inail", anno_riferimento=2026, importo=D("500"))
+        voci = {v.nome: v.importo for v in RegimeForfettario(ProfiloFiscale()).stima(2026).voci}
+        self.assertEqual(voci["Contributi versati nell'anno (deducibili)"], D("0"))
+
+    def test_allegato_richiede_login(self):
+        v = Versamento.objects.create(data=date(2026, 5, 16), tipo="inail", anno_riferimento=2026, importo=D("1"), f24=self.PDF)
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("versamento_allegato", args=[v.pk, "f24"])).status_code, 302)

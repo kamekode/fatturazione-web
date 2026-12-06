@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib import messages
-from django.http import HttpResponseNotAllowed
+from django.http import Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
@@ -11,7 +11,7 @@ from fatture.models import Fattura, Incasso
 
 from .dati import ZERO, posizioni, riepilogo_mensile
 from .fisco import regime_corrente
-from .forms import IncassoForm, ProfiloFiscaleForm, VersamentoForm
+from .forms import IncassoForm, ProfiloFiscaleForm, VersamentoForm, tipo_allegato
 from .models import ProfiloFiscale, Versamento
 
 ALTEZZA_GRAFICO = 160
@@ -129,13 +129,50 @@ def profilo(request):
     return render(request, "cruscotto/profilo.html", {"form": form})
 
 
-def versamenti(request):
-    form = VersamentoForm(request.POST or None, initial={"anno_riferimento": timezone.localdate().year})
-    if request.method == "POST" and form.is_valid():
+def versamenti(request, pk=None):
+    istanza = get_object_or_404(Versamento, pk=pk) if pk else None
+    if request.method == "POST":
+        form = VersamentoForm(request.POST, request.FILES, instance=istanza)
+    else:
+        form = VersamentoForm(instance=istanza, initial={} if istanza else {"anno_riferimento": timezone.localdate().year})
+    if form.is_bound and form.is_valid():
         form.save()
-        messages.success(request, "Versamento registrato.")
+        messages.success(request, "Versamento aggiornato." if istanza else "Versamento registrato.")
         return redirect("versamenti")
-    return render(request, "cruscotto/versamenti.html", {"form": form, "versamenti": Versamento.objects.all()})
+    # Senza i contenuti degli allegati: nell'elenco basta sapere se ci sono.
+    elenco = Versamento.objects.defer("f24", "quietanza")
+    return render(request, "cruscotto/versamenti.html", {"form": form, "versamenti": elenco, "versamento": istanza})
+
+
+def versamento_allegato(request, pk, quale):
+    if quale not in ("f24", "quietanza"):
+        raise Http404
+    versamento = get_object_or_404(Versamento, pk=pk)
+    contenuto = getattr(versamento, quale)
+    if not contenuto:
+        raise Http404
+    contenuto = bytes(contenuto)
+    risposta = HttpResponse(contenuto, content_type=tipo_allegato(contenuto) or "application/octet-stream")
+    nome = getattr(versamento, f"{quale}_nome") or f"{quale}.pdf"
+    nome_sicuro = "".join(c if c.isalnum() or c in "._-" else "_" for c in nome)
+    disposizione = "inline" if request.GET.get("apri") else "attachment"
+    risposta["Content-Disposition"] = f'{disposizione}; filename="{nome_sicuro}"'
+    # Il file viene mostrato dal browser senza poter eseguire nulla.
+    risposta["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
+    return risposta
+
+
+def versamento_rimuovi_allegato(request, pk, quale):
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["POST"])
+    if quale not in ("f24", "quietanza"):
+        raise Http404
+    versamento = get_object_or_404(Versamento, pk=pk)
+    setattr(versamento, quale, None)
+    setattr(versamento, f"{quale}_nome", "")
+    versamento.save(update_fields=[quale, f"{quale}_nome"])
+    messages.success(request, "Allegato rimosso.")
+    return redirect("versamento_modifica", pk=pk)
 
 
 def versamento_elimina(request, pk):
