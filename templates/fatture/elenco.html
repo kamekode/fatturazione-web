@@ -3,9 +3,14 @@
 {% block contenuto %}
 <div class="carta">
 <div class="azioni"><h1 class="espandi">Fatture</h1><a class="pulsante secondario" href="{% url 'importa_flextax' %}">Importa da Flextax</a><a class="pulsante" href="{% url 'fattura_nuova' %}">Nuova fattura</a></div>
+<nav class="schede" aria-label="Anno">
+{% for a in anni %}<a class="pulsante{% if a != anno %} secondario{% endif %}" href="?anno={{ a }}"{% if a == anno %} aria-current="page"{% endif %}>{{ a }}</a>{% endfor %}
+<a class="pulsante{% if anno %} secondario{% endif %}" href="?anno=tutti"{% if not anno %} aria-current="page"{% endif %}>Tutti</a>
+</nav>
+<p class="aiuto">{{ righe|length }} documenti{% if anno %} del {{ anno }}{% endif %} · totale emesso {{ totale|floatformat:"2g" }} € (escluse bozze e scartate, note di credito sottratte)</p>
 <div class="scorri"><table>
 <tr><th>Numero</th><th>Data</th><th>Tipo</th><th>Cliente</th><th class="num">Totale</th><th>Stato</th></tr>
 {% for f, t in righe %}<tr><td><a href="{% url 'fattura_dettaglio' f.pk %}">{{ f.numero_documento }}</a></td><td>{{ f.data|date:"d/m/Y" }}</td><td>{{ f.tipo_documento }}</td><td>{{ f.cliente }}</td><td class="num">{{ t.totale_documento }} €</td><td><span class="etichetta {{ f.stato }}">{{ f.get_stato_display }}</span></td></tr>
-{% empty %}<tr><td colspan="6">Nessuna fattura.</td></tr>{% endfor %}
+{% empty %}<tr><td colspan="6">Nessuna fattura{% if anno %} nel {{ anno }}{% endif %}.</td></tr>{% endfor %}
 </table></div></div>
 {% endblock %}

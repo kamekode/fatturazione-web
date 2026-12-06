@@ -90,3 +90,4 @@ tr.evidenza td{font-weight:600}
 .avviso-testo{color:var(--avviso)}
 
 .accesso .carta{padding:24px}
+.schede{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 4px}
