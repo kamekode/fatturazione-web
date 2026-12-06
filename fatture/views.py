@@ -29,15 +29,22 @@ def elenco(request):
         anno = oggi.year if Fattura.objects.filter(anno=oggi.year).exists() else next(
             (a for a in anni if Fattura.objects.filter(anno=a).exists()), oggi.year
         )
-    fatture = Fattura.objects.select_related("cliente").prefetch_related("righe")
+    from cruscotto.dati import STATI_VALIDI, posizione_di
+
+    fatture = Fattura.objects.select_related("cliente").prefetch_related("righe", "rate", "incassi")
     if anno:
         fatture = fatture.filter(anno=anno)
-    righe = [(f, calcola_totali(f.righe.all(), f.bollo_a_carico_cliente)) for f in fatture]
+    righe = []
+    for f in fatture:
+        totali = calcola_totali(f.righe.all(), f.bollo_a_carico_cliente)
+        # Scadenza e incasso hanno senso solo per i documenti emessi.
+        posizione = posizione_di(f, totali.totale_documento) if f.stato in STATI_VALIDI else None
+        righe.append((f, totali, posizione))
     totale = sum(
         (-t.totale_documento if f.tipo_documento == "TD04" else t.totale_documento)
-        for f, t in righe if f.stato not in (Fattura.Stato.BOZZA, Fattura.Stato.SCARTATA)
+        for f, t, _ in righe if f.stato not in (Fattura.Stato.BOZZA, Fattura.Stato.SCARTATA)
     )
-    contesto = {"righe": righe, "anni": anni, "anno": anno, "totale": totale}
+    contesto = {"righe": righe, "anni": anni, "anno": anno, "totale": totale, "oggi": oggi}
     return render(request, "fatture/elenco.html", contesto)
 
 

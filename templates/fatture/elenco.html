@@ -9,8 +9,11 @@
 </nav>
 <p class="aiuto">{{ righe|length }} documenti{% if anno %} del {{ anno }}{% endif %} · totale emesso {{ totale|floatformat:"2g" }} € (escluse bozze e scartate, note di credito sottratte)</p>
 <div class="scorri"><table>
-<tr><th>Numero</th><th>Data</th><th>Tipo</th><th>Cliente</th><th class="num">Totale</th><th>Stato</th></tr>
-{% for f, t in righe %}<tr><td><a href="{% url 'fattura_dettaglio' f.pk %}">{{ f.numero_documento }}</a></td><td>{{ f.data|date:"d/m/Y" }}</td><td>{{ f.tipo_documento }}</td><td>{{ f.cliente }}</td><td class="num">{{ t.totale_documento }} €</td><td><span class="etichetta {{ f.stato }}">{{ f.get_stato_display }}</span></td></tr>
-{% empty %}<tr><td colspan="6">Nessuna fattura{% if anno %} nel {{ anno }}{% endif %}.</td></tr>{% endfor %}
+<tr><th>Numero</th><th>Data</th><th>Tipo</th><th>Cliente</th><th class="num">Totale</th><th>Scadenza</th><th>Incasso</th><th>Stato</th></tr>
+{% for f, t, p in righe %}<tr><td><a href="{% url 'fattura_dettaglio' f.pk %}">{{ f.numero_documento }}</a></td><td>{{ f.data|date:"d/m/Y" }}</td><td>{{ f.tipo_documento }}</td><td>{{ f.cliente }}</td><td class="num">{{ t.totale_documento }} €</td>
+<td>{% if p and not p.nota_credito %}{% if p.incassata %}{{ p.ultima_scadenza|date:"d/m/Y" }}{% else %}{% with s=p.prossima_scadenza %}{% if s.data %}<span{% if s.data < oggi %} class="errore"{% endif %}>{{ s.data|date:"d/m/Y" }}</span>{% if s.data < oggi %} <span class="etichetta scartata">scaduta</span>{% endif %}{% endif %}{% endwith %}{% endif %}{% elif not p %}{{ f.data_scadenza|date:"d/m/Y" }}{% endif %}</td>
+<td>{% if p and not p.nota_credito %}{% if p.incassata %}<span class="etichetta consegnata">Incassata</span>{% elif p.incassato %}<span class="etichetta inviata">Parziale</span> <span class="aiuto">{{ p.incassato|floatformat:"2g" }} €</span>{% else %}<a class="etichetta" href="{% url 'incasso_nuovo' f.pk %}">Da incassare</a>{% endif %}{% endif %}</td>
+<td><span class="etichetta {{ f.stato }}">{{ f.get_stato_display }}</span></td></tr>
+{% empty %}<tr><td colspan="8">Nessuna fattura{% if anno %} nel {{ anno }}{% endif %}.</td></tr>{% endfor %}
 </table></div></div>
 {% endblock %}
