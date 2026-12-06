@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{% load static icone %}<!doctype html>
 <html lang="it">
 <head>
 <meta charset="utf-8">
@@ -10,21 +10,23 @@
 {% if user.is_authenticated %}
 <header><div class="barra">
   <a class="marchio" href="{% url 'home' %}">Fatturazione Web</a>
-  <nav>
-    <a href="{% url 'cruscotto' %}">Cruscotto</a>
-    <a href="{% url 'scadenziario' %}">Scadenziario</a>
-    <a href="{% url 'fatture' %}">Fatture</a>
-    <a href="{% url 'ricevute' %}">Ricevute</a>
-    <a href="{% url 'clienti' %}">Clienti</a>
-    <a href="{% url 'ddt_elenco' %}">DDT</a>
-    <a href="{% url 'articoli' %}">Articoli</a>
-    <a href="{% url 'giacenze' %}">Magazzino</a>
-    <a href="{% url 'azienda' %}">Dati azienda</a>
-    <a href="{% url 'impostazioni_pec' %}">Impostazioni PEC</a>
+  <nav aria-label="Menu principale">
+    {% voce_menu "cruscotto" "cruscotto" "Cruscotto" "=/cruscotto/|/cruscotto/profilo-fiscale/|/cruscotto/versamenti/" %}
+    {% voce_menu "scadenziario" "scadenziario" "Scadenziario" "/cruscotto/scadenziario/" %}
+    {% voce_menu "fatture" "fatture" "Fatture" "/fatture/" %}
+    {% voce_menu "ricevute" "ricevute" "Fatture ricevute" "/sdi/ricevute/" %}
+    {% voce_menu "clienti" "clienti" "Clienti" "/anagrafiche/clienti/" %}
+    {% voce_menu "ddt_elenco" "ddt" "DDT" "/magazzino/ddt/" %}
+    {% voce_menu "articoli" "articoli" "Articoli" "/articoli/" %}
+    {% voce_menu "giacenze" "magazzino" "Magazzino" "=/magazzino/|/magazzino/articolo/|/magazzino/movimento/" %}
+    {% voce_menu "azienda" "azienda" "Dati azienda" "/anagrafiche/azienda/" %}
+    {% voce_menu "impostazioni_pec" "impostazioni" "Impostazioni PEC" "/sdi/impostazioni/" %}
   </nav>
-  <form class="in-linea" method="post" action="{% url 'controlla_pec' %}">{% csrf_token %}<input type="hidden" name="torna" value="{{ request.path }}"><button class="pulsante" type="submit">Controlla PEC</button></form>
-  <a href="{% url 'password_change' %}">Password</a>
-  <form class="in-linea" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="pulsante secondario" type="submit">Esci</button></form>
+  <div class="azioni-barra">
+    <form class="in-linea" method="post" action="{% url 'controlla_pec' %}">{% csrf_token %}<input type="hidden" name="torna" value="{{ request.path }}"><button class="voce evidenziata" type="submit" data-etichetta="Controlla PEC" aria-label="Controlla PEC">{% icona "posta" %}</button></form>
+    {% voce_menu "password_change" "chiave" "Cambia password" "/password/" %}
+    <form class="in-linea" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="voce" type="submit" data-etichetta="Esci" aria-label="Esci">{% icona "esci" %}</button></form>
+  </div>
 </div></header>
 {% endif %}
 <main>

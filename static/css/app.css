@@ -91,3 +91,16 @@ tr.evidenza td{font-weight:600}
 
 .accesso .carta{padding:24px}
 .schede{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 4px}
+/* Menu a icone */
+header nav{gap:4px;align-items:center;flex:1 1 300px}
+.azioni-barra{display:flex;gap:4px;align-items:center}
+header .voce{position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--testo);cursor:pointer;text-decoration:none}
+header .voce:hover,header .voce:focus-visible{background:var(--primario-pastello);color:var(--primario)}
+header .voce.attiva{background:var(--primario-pastello);color:var(--primario);border-color:var(--primario)}
+header .voce.evidenziata{background:var(--primario);color:#fff}
+header .voce.evidenziata:hover{background:var(--primario-pastello);color:var(--primario)}
+header .voce:focus-visible{outline:2px solid var(--primario);outline-offset:2px}
+.icona{display:block}
+/* Etichetta che compare subito al passaggio del mouse o con la tastiera */
+header .voce::after{content:attr(data-etichetta);position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--testo);color:var(--carta);font-size:12px;padding:3px 8px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .12s;z-index:10}
+header .voce:hover::after,header .voce:focus-visible::after{opacity:1}
